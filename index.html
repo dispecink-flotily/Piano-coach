@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#141414">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Klavírní trenér</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;800&family=Noto+Music&display=swap" rel="stylesheet">
+<style>
+/* VOICE: klidný, trpělivý učitel vedle tebe u piana
+   IDEA: víko klavíru – černý lak, slonovinové klávesy, červený filc
+   PICTURE: klaviatura a velký cílový tón jsou samotný nástroj
+   COLOUR and TYPE: černá/bílá, filcově červená, zelená a červená jen pro zpětnou vazbu; Outfit
+   LAYOUT: jeden sloupec pro telefon, cíl nahoře, klaviatura pod ním, ovládání dole */
+:root{--bg:#fbfaf7;--ink:#151515;--mut:#6b6b6b;--card:#fff;--line:#e3e0d8;--acc:#c8102e;--ok:#1f9d55;--bad:#d64545;--tgt:#2f6fde;--key:#fffdf8;--blk:#161616}
+@media(prefers-color-scheme:dark){:root{--bg:#121212;--ink:#f2f0ea;--mut:#a3a3a3;--card:#1c1c1c;--line:#2f2f2f;--key:#ece8df;--blk:#050505}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Outfit,system-ui,sans-serif;overflow-x:clip;padding-bottom:env(safe-area-inset-bottom)}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px max(4vw,16px);border-bottom:3px solid var(--acc)}
+h1{font-size:22px;margin:0;font-weight:800;letter-spacing:-.01em}
+h2{font-size:26px;line-height:1.1;margin:0 0 4px}
+main{max-width:640px;margin:0 auto;padding:16px max(4vw,16px) 40px}
+button{font:inherit;cursor:pointer;border-radius:12px;min-height:44px;padding:0 16px;border:1.5px solid var(--line);background:var(--card);color:var(--ink)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--tgt);outline-offset:2px}
+.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.src{padding:14px;border:1.5px solid var(--line);border-radius:16px;background:var(--card);margin-bottom:18px}
+.src p{margin:6px 0 10px;color:var(--mut);font-size:14px}
+.meter{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:10px}
+.meter i{display:block;height:100%;width:0;background:var(--ok);transition:width .08s}
+.status{font-size:14px;color:var(--mut);margin-top:8px}
+label{font-size:14px;color:var(--mut);display:flex;align-items:center;gap:10px;margin-top:10px}
+input[type=range]{flex:1;accent-color:var(--acc)}
+.list{display:grid;gap:10px}
+.lesson{display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left;padding:14px 16px;min-height:64px;border-radius:16px}
+.lesson b{display:block;font-size:17px}.lesson span{font-size:14px;color:var(--mut)}
+.best{flex:none;font-size:14px;font-weight:600;color:var(--ok)}
+.target{display:grid;grid-template-columns:1fr auto;align-items:end;gap:12px;margin:14px 0 8px}
+.big{font-size:clamp(64px,22vw,104px);font-weight:800;line-height:.95}
+.fin{text-align:right;font-size:14px;color:var(--mut)}.fin b{display:block;font-size:44px;line-height:1;color:var(--ink)}
+.hand{font-size:14px;color:var(--mut)}
+.dots{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 14px}
+.dots i{width:12px;height:12px;border-radius:50%;background:var(--line)}
+.dots i.d{background:var(--ok)}.dots i.c{background:var(--tgt)}
+.kb{width:100%;display:block}
+.staff{width:100%;max-width:420px;display:block;margin:4px auto 0}
+.fb{min-height:56px;margin:14px 0;padding:12px 14px;border-radius:12px;font-weight:600;background:var(--card);border:1.5px solid var(--line)}
+.fb.ok{border-color:var(--ok);color:var(--ok)}.fb.bad{border-color:var(--bad);color:var(--bad)}
+.heard{font-size:14px;color:var(--mut)}
+.res{text-align:center;padding:20px 0}
+.res .big{color:var(--ok)}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}
+.stats div{padding:12px;border-radius:12px;background:var(--card);border:1.5px solid var(--line)}
+.stats b{display:block;font-size:28px}
+.tip{color:var(--mut);font-size:15px}
+.pop{animation:pop .25s ease-out}
+@keyframes pop{from{transform:scale(.9);opacity:.4}}
+@media(prefers-reduced-motion:reduce){.pop{animation:none}}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><h1>Klavírní trenér</h1><span id="mode" class="hand">vypnuto</span></header>
+<main>
+  <section class="src" id="srcBox">
+    <b>Jak tě mám poslouchat?</b>
+    <p>Mikrofon funguje všude: telefon polož na piano a hraj po jednom tónu. MIDI kabel je přesnější (Android + Chrome, přes USB OTG).</p>
+    <div class="row">
+      <button class="pri" id="micBtn">Zapnout mikrofon</button>
+      <button id="midiBtn">Připojit MIDI</button>
+    </div>
+    <div class="meter"><i id="lvl"></i></div>
+    <label>Citlivost <input type="range" id="sens" min="1" max="10" value="6"></label>
+    <div class="status" id="status"></div>
+  </section>
+
+  <section id="home">
+    <h2>Lekce</h2>
+    <p class="tip">Začni nahoře. Hraj pomalu a rovnoměrně, rychlost přijde sama.</p>
+    <div class="list" id="list"></div>
+  </section>
+
+  <section id="ex" hidden>
+    <div class="row" style="justify-content:space-between">
+      <button id="back">← Lekce</button>
+      <div class="row"><button id="demo">▶ Poslechnout</button><button id="again">Znovu</button></div>
+    </div>
+    <div id="play">
+      <h2 id="exT" style="margin-top:16px"></h2>
+      <div class="hand" id="exS"></div>
+      <div class="target" id="tgtRow">
+        <div class="big pop" id="tgt"></div>
+        <div class="fin" id="finBox">prst<b id="fin"></b></div>
+      </div>
+      <svg class="staff" id="staff" viewBox="0 0 160 66" hidden></svg>
+      <div class="dots" id="dots"></div>
+      <svg class="kb" id="kb" viewBox="0 0 141 44"></svg>
+      <div class="fb" id="fb">Zapni mikrofon nebo MIDI a začni hrát.</div>
+      <div class="heard" id="heard"></div>
+    </div>
+    <div class="res" id="res" hidden>
+      <div class="hand">Hotovo</div>
+      <div class="big" id="rAcc"></div>
+      <div class="hand">přesnost</div>
+      <div class="stats"><div><b id="rTime"></b>čas</div><div><b id="rEven"></b>rovnoměrnost</div></div>
+      <p class="tip" id="rTip"></p>
+      <button class="pri" id="again2">Zahrát znovu</button>
+    </div>
+  </section>
+</main>
+<script>
+{
+const NAMES=['C','Cis','D','Dis','E','F','Fis','G','Gis','A','B','H'];
+const PCS={C:0,D:2,E:4,F:5,G:7,A:9,H:11};
+const WHITE=[0,2,4,5,7,9,11];
+const LESSONS=[
+ {id:'c',t:'Najdi C',s:'Zahraj C pětkrát, pokaždé na jiném místě klaviatury.',seq:'C C C C C',lo:48,hint:'C je bílá klávesa těsně vlevo od každé dvojice černých kláves.'},
+ {id:'rc',t:'Pět prstů · pravá ruka',s:'Pozice C, palec pravé ruky na středním C.',seq:'C D E F G F E D C',fin:[1,2,3,4,5,4,3,2,1],start:60,lo:60},
+ {id:'lc',t:'Pět prstů · levá ruka',s:'Pozice C o oktávu níž, malíček levé ruky na C.',seq:'C D E F G F E D C',fin:[5,4,3,2,1,2,3,4,5],start:48,lo:48},
+ {id:'rg',t:'Pozice G · pravá ruka',s:'Palec na G nad středním C. Tuhle pozici budeš potřebovat k You and I.',seq:'G A H C D C H A G',fin:[1,2,3,4,5,4,3,2,1],start:67,lo:60},
+ {id:'lg',t:'Pozice G · levá ruka',s:'Malíček levé ruky na G pod středním C.',seq:'G A H C D C H A G',fin:[5,4,3,2,1,2,3,4,5],start:55,lo:48},
+ {id:'najdi',t:'Najdi klávesu',s:'Uvidíš název tónu. Najdi ho a zahraj, kdekoli na klaviatuře.',rand:10,lo:48},
+ {id:'noty',t:'Čtení not',s:'Zahraj notu, kterou vidíš v osnově (houslový klíč).',rand:10,staff:true,lo:60}
+];
+const $=id=>document.getElementById(id);
+let best={};try{best=JSON.parse(localStorage.getItem('pt-best')||'{}')}catch(e){}
+let ex=null,ignoreUntil=0,lastHeard=null;
+
+function status(t){$('status').textContent=t}
+function nameOf(m){return NAMES[((m%12)+12)%12]}
+function diat(m){return (Math.floor(m/12)-1)*7+WHITE.indexOf(m%12)}
+
+function renderList(){
+  $('list').innerHTML=LESSONS.map(l=>`<button class="lesson" data-id="${l.id}"><div><b>${l.t}</b><span>${l.s}</span></div>${best[l.id]!=null?`<div class="best">${best[l.id]} %</div>`:''}</button>`).join('');
+  for(const b of $('list').querySelectorAll('button'))b.onclick=()=>open(b.dataset.id);
+}
+
+function build(L){
+  if(L.rand){
+    const items=[];let prev=-1;
+    for(let i=0;i<L.rand;i++){
+      let m;
+      do{
+        if(L.staff){const w=[];for(let x=60;x<=79;x++)if(WHITE.includes(x%12))w.push(x);m=w[Math.floor(Math.random()*w.length)]}
+        else m=60+WHITE[Math.floor(Math.random()*7)];
+      }while(m===prev);
+      prev=m;items.push({pc:m%12,midi:m});
+    }
+    return items;
+  }
+  const names=L.seq.split(' ');let cur=L.start||null;
+  return names.map((n,i)=>{
+    const pc=PCS[n];let midi=null;
+    if(cur!=null){
+      if(i===0)midi=cur;
+      else{let best=null;for(let m=cur-12;m<=cur+12;m++)if(m%12===pc&&(best==null||Math.abs(m-cur)<Math.abs(best-cur)))best=m;midi=best}
+      cur=midi;
+    }
+    return {pc,midi,fin:L.fin?L.fin[i]:null};
+  });
+}
+
+function open(id){
+  const L=LESSONS.find(l=>l.id===id);
+  ex={L,items:build(L),i:0,ok:0,bad:0,times:[],t0:null,done:false};
+  $('home').hidden=true;$('ex').hidden=false;$('srcBox').hidden=srcOn();$('play').hidden=false;$('res').hidden=true;
+  $('exT').textContent=L.t;$('exS').textContent=L.s;
+  $('fb').className='fb';$('fb').textContent=L.hint||(srcOn()?'Hraj!':'Nejdřív nahoře zapni mikrofon nebo MIDI.');
+  $('heard').textContent='';lastHeard=null;
+  $('demo').hidden=!!L.rand;
+  render();window.scrollTo(0,0);
+}
+function srcOn(){return micOn||midiOn}
+
+function render(){
+  const {L,items,i}=ex;const it=items[i];
+  const t=$('tgt');t.classList.remove('pop');void t.offsetWidth;t.classList.add('pop');
+  t.textContent=L.staff?'?':NAMES[it.pc];
+  $('finBox').hidden=!it.fin;$('fin').textContent=it.fin||'';
+  $('staff').toggleAttribute('hidden',!L.staff);$('tgtRow').hidden=!!L.staff&&!it.fin;if(L.staff)drawStaff(it.midi);
+  $('dots').innerHTML=items.map((_,k)=>`<i class="${k<i?'d':k===i?'c':''}"></i>`).join('');
+  drawKb();
+}
+
+function drawKb(state){
+  const {L,items,i}=ex;const it=items[i]||{};const lo=L.lo,hi=lo+23;
+  const showTgt=!L.rand&&it.midi!=null&&!ex.done;
+  let heard=null;
+  if(lastHeard!=null){heard=lastHeard;while(heard<lo)heard+=12;while(heard>hi)heard-=12}
+  const hc=state==='bad'?'var(--bad)':'var(--ok)';
+  let w='',b='',x=0;const pos={};
+  for(let m=lo;m<=hi;m++){if(WHITE.includes(m%12)){pos[m]=x;x+=10}}
+  for(let m=lo;m<=hi;m++){
+    if(!WHITE.includes(m%12))continue;
+    const X=pos[m]+.5;
+    const fill=m===heard?hc:(showTgt&&m===it.midi?'var(--tgt)':'var(--key)');
+    w+=`<rect x="${X}" y="1" width="9.4" height="40" rx="1.4" fill="${fill}" stroke="#888" stroke-width=".4"/>`;
+    const lab=nameOf(m);
+    if(!L.rand||lab==='C')w+=`<text x="${X+4.7}" y="37.5" font-size="3.6" text-anchor="middle" fill="${fill==='var(--key)'?'#777':'#fff'}" font-family="Outfit,sans-serif">${lab}</text>`;
+    if(m===60)w+=`<circle cx="${X+4.7}" cy="31" r="1" fill="#999"/>`;
+  }
+  for(let m=lo;m<=hi;m++){
+    if(WHITE.includes(m%12))continue;
+    const X=pos[m-1]+10-3;
+    const fill=m===heard?hc:(showTgt&&m===it.midi?'var(--tgt)':'var(--blk)');
+    b+=`<rect x="${X}" y="1" width="6" height="25" rx="1" fill="${fill}"/>`;
+  }
+  $('kb').innerHTML=w+b;
+}
+
+function drawStaff(m){
+  const d=diat(m),y=44-(d-30)*3;
+  let s='';for(let k=0;k<5;k++)s+=`<line x1="4" x2="156" y1="${20+k*6}" y2="${20+k*6}" stroke="currentColor" stroke-width=".7"/>`;
+  s+=`<text x="6" y="47" font-size="36" font-family="'Noto Music',serif" fill="currentColor">𝄞</text>`;
+  for(let ly=50;ly<=y+.1;ly+=6)s+=`<line x1="92" x2="108" y1="${ly}" y2="${ly}" stroke="currentColor" stroke-width=".7"/>`;
+  for(let ly=14;ly>=y-.1;ly-=6)s+=`<line x1="92" x2="108" y1="${ly}" y2="${ly}" stroke="currentColor" stroke-width=".7"/>`;
+  s+=`<ellipse cx="100" cy="${y}" rx="4.3" ry="3.1" transform="rotate(-20 100 ${y})" fill="currentColor"/>`;
+  s+=d<34?`<line x1="104" x2="104" y1="${y}" y2="${y-18}" stroke="currentColor" stroke-width=".8"/>`:`<line x1="96" x2="96" y1="${y}" y2="${y+18}" stroke="currentColor" stroke-width=".8"/>`;
+  $('staff').innerHTML=s;
+}
+
+function onNote(m){
+  if(performance.now()<ignoreUntil)return;
+  lastHeard=m;
+  $('heard').textContent='Slyším: '+nameOf(m);
+  if(!ex||ex.done||$('ex').hidden){return}
+  const it=ex.items[ex.i];
+  if(ex.t0==null)ex.t0=performance.now();
+  if(m%12===it.pc){
+    ex.ok++;ex.times.push(performance.now());
+    $('fb').className='fb ok';$('fb').textContent=ex.L.staff?`Správně, to bylo ${NAMES[it.pc]}.`:'Správně!';
+    drawKb('ok');ex.i++;
+    if(ex.i>=ex.items.length)setTimeout(finish,500);else setTimeout(()=>{if(ex&&!ex.done)render()},ex.L.rand?450:0);
+  }else{
+    ex.bad++;
+    $('fb').className='fb bad';
+    $('fb').textContent=`Zahrál jsi ${nameOf(m)}, má být ${ex.L.staff?'jiný tón – podívej se, na které lince nebo mezeře nota leží':NAMES[it.pc]}.`;
+    drawKb('bad');
+  }
+}
+
+function finish(){
+  if(!ex)return;ex.done=true;
+  const acc=Math.round(ex.ok/(ex.ok+ex.bad)*100);
+  const sec=((ex.times[ex.times.length-1]-ex.t0)/1000)||0;
+  let even=null;
+  if(!ex.L.rand&&ex.times.length>=4){
+    const io=[];for(let k=1;k<ex.times.length;k++)io.push(ex.times[k]-ex.times[k-1]);
+    const mean=io.reduce((a,b)=>a+b,0)/io.length;
+    const sd=Math.sqrt(io.reduce((a,b)=>a+(b-mean)**2,0)/io.length);
+    even=Math.max(0,Math.min(100,Math.round(100*(1-1.5*sd/mean))));
+  }
+  $('play').hidden=true;$('res').hidden=false;
+  $('rAcc').textContent=acc+' %';
+  $('rTime').textContent=sec.toFixed(1)+' s';
+  $('rEven').textContent=even==null?'–':even+' %';
+  let tip;
+  if(acc<70)tip='Zpomal. Před každým tónem se podívej, kam jde který prst. Přesnost je teď důležitější než rychlost.';
+  else if(even!=null&&even<60)tip='Tóny máš správně, ale nerovnoměrně. Zkus si v duchu počítat „raz, dva, raz, dva“ a na každé „raz“ zahrát jeden tón.';
+  else if(acc<95)tip='Dobře! Ještě párkrát a půjde to bez chyb.';
+  else tip=ex.L.rand?'Výborně! Zkus to rychleji, nebo pokračuj další lekcí.':'Výborně! Až to dáš třikrát po sobě s rovnoměrností přes 80 %, přejdi na další lekci.';
+  $('rTip').textContent=tip;
+  if(best[ex.L.id]==null||acc>best[ex.L.id]){best[ex.L.id]=acc;try{localStorage.setItem('pt-best',JSON.stringify(best))}catch(e){}}
+  renderList();
+}
+
+$('back').onclick=()=>{ex=null;$('ex').hidden=true;$('home').hidden=false;$('srcBox').hidden=false;renderList()};
+$('again').onclick=$('again2').onclick=()=>open(ex.L.id);
+
+/* --- ukázka zvukem --- */
+let ac=null;
+function ensureAc(){if(!ac)ac=new (window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume();return ac}
+$('demo').onclick=()=>{
+  if(!ex||ex.L.rand)return;const a=ensureAc();const step=.6;const t0=a.currentTime+.1;
+  ex.items.forEach((it,k)=>{
+    const m=it.midi!=null?it.midi:60+it.pc;const f=440*2**((m-69)/12);
+    const o=a.createOscillator(),g=a.createGain();o.type='triangle';o.frequency.value=f;
+    g.gain.setValueAtTime(0,t0+k*step);g.gain.linearRampToValueAtTime(.3,t0+k*step+.02);g.gain.exponentialRampToValueAtTime(.001,t0+k*step+step*.95);
+    o.connect(g);g.connect(a.destination);o.start(t0+k*step);o.stop(t0+k*step+step);
+  });
+  ignoreUntil=performance.now()+(ex.items.length*step+.8)*1000;
+  $('fb').className='fb';$('fb').textContent='Poslouchej… pak to zahraj sám.';
+};
+
+/* --- mikrofon a rozpoznání tónu (YIN) --- */
+let micOn=false,an=null,buf=null,dbuf=null,frame=0;
+let cand=null,cnt=0,accepted=null,silent=0,peak=0,trough=Infinity,decay=false,lastOn=0;
+function thr(){return .03/(+$('sens').value)}
+$('micBtn').onclick=async()=>{
+  if(micOn)return;
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){status('Tenhle prohlížeč mikrofon nepustí. Otevři stránku přes https v Chrome nebo Safari.');return}
+  try{
+    const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+    const a=ensureAc();const src=a.createMediaStreamSource(st);
+    an=a.createAnalyser();an.fftSize=2048;src.connect(an);
+    buf=new Float32Array(an.fftSize);dbuf=new Float32Array(1200);
+    micOn=true;$('micBtn').textContent='Mikrofon zapnutý';$('mode').textContent='🎤 poslouchám';
+    status('Zahraj jeden tón. Když se zelený pruh nehýbe, přidej citlivost.');
+    loop();
+  }catch(e){status('Mikrofon se nepodařilo zapnout. Povol ho v nastavení prohlížeče a zkus to znovu.')}
+};
+function yin(b,sr){
+  const W=1024,tMin=Math.floor(sr/1600),tMax=Math.min(Math.floor(sr/60),b.length-W-1,dbuf.length-2);
+  const d=dbuf;d[0]=1;let run=0;
+  for(let t=1;t<=tMax;t++){let s=0;for(let j=0;j<W;j++){const x=b[j]-b[j+t];s+=x*x}run+=s;d[t]=run>0?s*t/run:1}
+  let tau=-1,mi=tMin;
+  for(let t=tMin;t<=tMax;t++){if(d[t]<d[mi])mi=t;if(d[t]<.15){while(t+1<=tMax&&d[t+1]<d[t])t++;tau=t;break}}
+  if(tau<0){if(d[mi]<.35)tau=mi;else return -1}
+  const x0=d[tau-1],x1=d[tau],x2=tau+1<=tMax?d[tau+1]:x1,den=x0+x2-2*x1;
+  return sr/(tau+(den?(x0-x2)/(2*den):0));
+}
+function loop(){
+  requestAnimationFrame(loop);
+  if(++frame%2)return;
+  an.getFloatTimeDomainData(buf);
+  let r=0;for(let k=0;k<buf.length;k++)r+=buf[k]*buf[k];r=Math.sqrt(r/buf.length);
+  $('lvl').style.width=Math.min(100,r/thr()*25)+'%';
+  if(performance.now()<ignoreUntil){cand=null;return}
+  if(r<thr()){cand=null;cnt=0;if(++silent>4)accepted=null;return}
+  silent=0;
+  if(accepted!=null){if(!decay){if(r>peak)peak=r;else if(r<peak*.8)decay=true}else trough=Math.min(trough,r)}
+  const f=yin(buf,ac.sampleRate);if(f<=0){cand=null;return}
+  const m=Math.round(69+12*Math.log2(f/440));if(m<33||m>100)return;
+  if(m===cand)cnt++;else{cand=m;cnt=1}
+  if(cnt<3)return;
+  const now=performance.now();
+  const restrike=accepted!=null&&decay&&r>trough*1.8&&now-lastOn>180;
+  if(accepted==null||m%12!==accepted%12||restrike){
+    accepted=m;peak=r;trough=Infinity;decay=false;lastOn=now;onNote(m);
+  }
+}
+
+/* --- MIDI --- */
+let midiOn=false;
+$('midiBtn').onclick=async()=>{
+  if(!navigator.requestMIDIAccess){status('Tenhle prohlížeč MIDI neumí. Na iPhonu MIDI nejde, na Androidu použij Chrome. Mikrofon funguje všude.');return}
+  try{
+    const acc=await navigator.requestMIDIAccess();
+    const bind=()=>{let n=0;acc.inputs.forEach(inp=>{n++;inp.onmidimessage=e=>{const [s,no,v]=e.data;if((s&0xf0)===0x90&&v>0)onNote(no)}});
+      midiOn=n>0;status(n?`MIDI připojeno (${n} zař.). Tóny se čtou přímo z piana.`:'MIDI zařízení nenalezeno. Propoj MIDI OUT piana s telefonem (USB-MIDI kabel + OTG redukce).');
+      if(n)$('mode').textContent='🎹 MIDI'};
+    bind();acc.onstatechange=bind;
+  }catch(e){status('MIDI se nepodařilo zapnout. Povol přístup k MIDI zařízením.')}
+};
+
+renderList();
+}
+</script>
+</body>
+</html>
