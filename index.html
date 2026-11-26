@@ -285,52 +285,54 @@ $('demo').onclick=()=>{
   $('fb').className='fb';$('fb').textContent='Poslouchej… pak to zahraj sám.';
 };
 
-/* --- mikrofon a rozpoznání tónu (YIN) --- */
-let micOn=false,an=null,buf=null,dbuf=null,frame=0;
-let cand=null,cnt=0,accepted=null,silent=0,peak=0,trough=Infinity,decay=false,lastOn=0;
+/* --- mikrofon a rozpoznání tónu: hledá nově přibylé tóny ve spektru --- */
+function makeDet(sr,fft){
+  const bw=sr/fft,nb=Math.min(fft/2,Math.ceil(5000/bw));
+  const B=new Float32Array(nb),acc=new Float32Array(nb),fl=new Float32Array(nb);
+  let on=-1,last=-1e9,init=0;
+  function pk(f,tol){const c=Math.round(f/bw);let m=0;for(let k=c-tol;k<=c+tol;k++)if(k>0&&k<nb&&acc[k]>m)m=acc[k];return m}
+  function best(){let bm=null,bs=0;
+    for(let m=40;m<=96;m++){const f0=440*2**((m-69)/12);let s=0;
+      for(let h=1;h<=6;h++){const f=h*f0;if(f>=(nb-3)*bw)break;const tol=1+Math.round(f*.003/bw);
+        s+=pk(f,tol)/Math.sqrt(h);if(h<6)s-=.7*pk((h+.5)*f0,1)/Math.sqrt(h)}
+      if(s>bs){bs=s;bm=m}}
+    return bm}
+  return function(S,now,gate,rel){
+    let ft=0,tot=0;
+    for(let i=1;i<nb;i++){const p=B[i],v=S[i];const r=v>p*1.5?v-p:0;fl[i]=r;ft+=r;tot+=v;B[i]=Math.max(p*.85,v)}
+    if(init<6){init++;return null}
+    let out=null;
+    if(on<0&&gate&&tot>0&&ft>rel*tot&&now-last>120){on=0;acc.fill(0)}
+    if(on>=0){for(let i=0;i<nb;i++)acc[i]+=fl[i];if(++on>=4){on=-1;last=now;out=best()}}
+    return out}
+}
+let micOn=false,an=null,tbuf=null,fbuf=null,lin=null,det=null;
 function thr(){return .03/(+$('sens').value)}
+function rel(){return .16-.012*(+$('sens').value)}
 $('micBtn').onclick=async()=>{
   if(micOn)return;
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){status('Tenhle prohlížeč mikrofon nepustí. Otevři stránku přes https v Chrome nebo Safari.');return}
   try{
     const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
     const a=ensureAc();const src=a.createMediaStreamSource(st);
-    an=a.createAnalyser();an.fftSize=2048;src.connect(an);
-    buf=new Float32Array(an.fftSize);dbuf=new Float32Array(1200);
+    an=a.createAnalyser();an.fftSize=8192;an.smoothingTimeConstant=0;src.connect(an);
+    tbuf=new Float32Array(an.fftSize);fbuf=new Float32Array(an.frequencyBinCount);lin=new Float32Array(an.frequencyBinCount);
+    det=makeDet(a.sampleRate,an.fftSize);
     micOn=true;$('micBtn').textContent='Mikrofon zapnutý';$('mode').textContent='🎤 poslouchám';
     status('Zahraj jeden tón. Když se zelený pruh nehýbe, přidej citlivost.');
     loop();
   }catch(e){status('Mikrofon se nepodařilo zapnout. Povol ho v nastavení prohlížeče a zkus to znovu.')}
 };
-function yin(b,sr){
-  const W=1024,tMin=Math.floor(sr/1600),tMax=Math.min(Math.floor(sr/60),b.length-W-1,dbuf.length-2);
-  const d=dbuf;d[0]=1;let run=0;
-  for(let t=1;t<=tMax;t++){let s=0;for(let j=0;j<W;j++){const x=b[j]-b[j+t];s+=x*x}run+=s;d[t]=run>0?s*t/run:1}
-  let tau=-1,mi=tMin;
-  for(let t=tMin;t<=tMax;t++){if(d[t]<d[mi])mi=t;if(d[t]<.15){while(t+1<=tMax&&d[t+1]<d[t])t++;tau=t;break}}
-  if(tau<0){if(d[mi]<.35)tau=mi;else return -1}
-  const x0=d[tau-1],x1=d[tau],x2=tau+1<=tMax?d[tau+1]:x1,den=x0+x2-2*x1;
-  return sr/(tau+(den?(x0-x2)/(2*den):0));
-}
 function loop(){
   requestAnimationFrame(loop);
-  if(++frame%2)return;
-  an.getFloatTimeDomainData(buf);
-  let r=0;for(let k=0;k<buf.length;k++)r+=buf[k]*buf[k];r=Math.sqrt(r/buf.length);
+  an.getFloatTimeDomainData(tbuf);
+  let r=0;const n=tbuf.length;for(let k=n-2048;k<n;k++)r+=tbuf[k]*tbuf[k];r=Math.sqrt(r/2048);
   $('lvl').style.width=Math.min(100,r/thr()*25)+'%';
-  if(performance.now()<ignoreUntil){cand=null;return}
-  if(r<thr()){cand=null;cnt=0;if(++silent>4)accepted=null;return}
-  silent=0;
-  if(accepted!=null){if(!decay){if(r>peak)peak=r;else if(r<peak*.8)decay=true}else trough=Math.min(trough,r)}
-  const f=yin(buf,ac.sampleRate);if(f<=0){cand=null;return}
-  const m=Math.round(69+12*Math.log2(f/440));if(m<33||m>100)return;
-  if(m===cand)cnt++;else{cand=m;cnt=1}
-  if(cnt<3)return;
-  const now=performance.now();
-  const restrike=accepted!=null&&decay&&r>trough*1.8&&now-lastOn>180;
-  if(accepted==null||m%12!==accepted%12||restrike){
-    accepted=m;peak=r;trough=Infinity;decay=false;lastOn=now;onNote(m);
-  }
+  an.getFloatFrequencyData(fbuf);
+  for(let k=0;k<fbuf.length;k++)lin[k]=fbuf[k]>-200?10**(fbuf[k]/20):0;
+  const quiet=performance.now()<ignoreUntil;
+  const m=det(lin,performance.now(),r>thr()&&!quiet,rel());
+  if(m!=null&&!quiet)onNote(m);
 }
 
 /* --- MIDI --- */
